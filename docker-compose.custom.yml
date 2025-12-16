@@ -1,0 +1,144 @@
+version: '3.8'
+
+# ============================================
+# CUSTOM DOCKER COMPOSE FOR PRIVATEGPT
+# ============================================
+# This configuration includes:
+# - NVIDIA GPU support for Ollama
+# - Qdrant vector database
+# - PrivateGPT with custom models
+# - Automatic model pulling
+# ============================================
+
+services:
+  # ============================================
+  # OLLAMA (LLM Inference Engine)
+  # ============================================
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_storage:/root/.ollama
+    networks:
+      - research-net
+    # GPU Configuration for NVIDIA 4070 Super Ti
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [ gpu ]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # ============================================
+  # MODEL PULLER (Auto-downloads models)
+  # ============================================
+  init-ollama:
+    image: ollama/ollama:latest
+    container_name: init-ollama
+    networks:
+      - research-net
+    volumes:
+      - ollama_storage:/root/.ollama
+    environment:
+      - OLLAMA_HOST=ollama:11434
+    command:
+      - "-c"
+      - "echo 'Waiting for Ollama...'; sleep 10; echo 'Pulling models...'; ollama pull qwen3-embedding:8b; ollama pull gpt-oss:20b; echo 'Models pulled successfully!'"
+    entrypoint: /bin/sh
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  # ============================================
+  # QDRANT (Vector Database)
+  # ============================================
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: qdrant
+    restart: unless-stopped
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    networks:
+      - research-net
+    environment:
+      - QDRANT__SERVICE__ENABLE_STATIC_CONTENT=true
+      - QDRANT__SERVICE__ENABLE_TELEMETRY=false
+    # Qdrant GUI is available at http://localhost:6333/dashboard
+    # Configuration: https://qdrant.tech/documentation/guides/configuration/
+
+  # ============================================
+  # PRIVATEGPT (Main Application)
+  # ============================================
+  private-gpt:
+    image: zylonai/private-gpt:0.6.2-ollama
+    container_name: private-gpt
+    restart: unless-stopped
+    ports:
+      - "${PRIVATE_GPT_PORT:-8001}:8001"
+    volumes:
+      - ./local_data:/home/worker/app/local_data
+      - ./settings-custom.yaml:/home/worker/app/settings.yaml
+    networks:
+      - research-net
+    environment:
+      PORT: 8001
+      PGPT_PROFILES: docker
+      PGPT_MODE: ollama
+      PGPT_EMBED_MODE: ollama
+
+      # Ollama Configuration
+      PGPT_OLLAMA_API_BASE: http://ollama:11434
+      PGPT_OLLAMA_LLM_MODEL: ${LLM_MODEL:-gpt-oss:20b}
+      PGPT_OLLAMA_EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen3-embedding:8b}
+      PGPT_OLLAMA_EMBEDDING_API_BASE: http://ollama:11434
+      PGPT_OLLAMA_REQUEST_TIMEOUT: 600.0
+      PGPT_OLLAMA_AUTOPULL_MODELS: false
+
+      # Vector Store Configuration
+      PGPT_VECTORSTORE_DATABASE: qdrant
+      PGPT_QDRANT_PATH: http://qdrant:6333
+
+      # HuggingFace Token (optional, for private models)
+      HF_TOKEN: ${HF_TOKEN:-}
+
+      # Timezone
+      TZ: ${TIMEZONE:-America/Chicago}
+    depends_on:
+      ollama:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+# ============================================
+# NETWORKS
+# ============================================
+networks:
+  research-net:
+    driver: bridge
+
+# ============================================
+# VOLUMES
+# ============================================
+volumes:
+  ollama_storage:
+    driver: local
+  qdrant_storage:
+    driver: local

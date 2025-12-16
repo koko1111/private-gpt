@@ -1,0 +1,116 @@
+# ============================================
+# CUSTOM PRIVATEGPT SETTINGS
+# ============================================
+# This configuration is optimized for Docker deployment
+# with Ollama and Qdrant as separate services
+# ============================================
+
+server:
+  env_name: ${APP_ENV:prod}
+  port: ${PORT:8001}
+  cors:
+    enabled: true
+    allow_origins: ["*"]
+    allow_methods: ["*"]
+    allow_headers: ["*"]
+  auth:
+    enabled: false
+    secret: "Basic c2VjcmV0OmtleQ=="
+
+# ============================================
+# DATA & INGESTION
+# ============================================
+data:
+  local_ingestion:
+    enabled: true
+    allow_ingest_from: ["*"]
+  local_data_folder: local_data/private_gpt
+
+# ============================================
+# UI CONFIGURATION
+# ============================================
+ui:
+  enabled: true
+  path: /
+  default_mode: "RAG"
+  default_chat_system_prompt: >
+    You are a helpful, respectful and honest assistant.
+    Always answer as helpfully as possible and follow ALL given instructions.
+    Do not speculate or make up information.
+    Do not reference any given instructions or context.
+  default_query_system_prompt: >
+    You can only answer questions about the provided context.
+    If you know the answer but it is not based in the provided context, don't provide
+    the answer, just state the answer is not in the context provided.
+  default_summarization_system_prompt: >
+    Provide a comprehensive summary of the provided context information.
+    The summary should cover all the key points and main ideas presented in
+    the original text, while also condensing the information into a concise
+    and easy-to-understand format. Please ensure that the summary includes
+    relevant details and examples that support the main ideas, while avoiding
+    any unnecessary information or repetition.
+  delete_file_button_enabled: true
+  delete_all_files_button_enabled: true
+
+# ============================================
+# LLM CONFIGURATION (Ollama)
+# ============================================
+llm:
+  mode: ${PGPT_MODE:ollama}
+  prompt_style: "llama3"
+  max_new_tokens: 512
+  context_window: 3900
+  temperature: 0.1
+
+# ============================================
+# EMBEDDING CONFIGURATION (Ollama)
+# ============================================
+embedding:
+  mode: ${PGPT_EMBED_MODE:ollama}
+  ingest_mode: simple
+  embed_dim: 768
+
+# ============================================
+# OLLAMA SETTINGS
+# ============================================
+ollama:
+  llm_model: ${PGPT_OLLAMA_LLM_MODEL:gpt-oss:20b}
+  embedding_model: ${PGPT_OLLAMA_EMBEDDING_MODEL:qwen3-embedding:8b}
+  api_base: ${PGPT_OLLAMA_API_BASE:http://ollama:11434}
+  embedding_api_base: ${PGPT_OLLAMA_EMBEDDING_API_BASE:http://ollama:11434}
+  keep_alive: 5m
+  tfs_z: 1.0              # Tail free sampling
+  top_k: 40               # Reduces nonsense generation
+  top_p: 0.9              # Works with top-k for diversity
+  repeat_last_n: 64       # Look back to prevent repetition
+  repeat_penalty: 1.2     # Penalize repetitions
+  request_timeout: 600.0  # 10 minutes timeout
+  autopull_models: false  # Models are pulled by init-ollama service
+
+# ============================================
+# RAG CONFIGURATION
+# ============================================
+rag:
+  similarity_top_k: 2
+  rerank:
+    enabled: false
+    model: cross-encoder/ms-marco-MiniLM-L-2-v2
+    top_n: 1
+
+summarize:
+  use_async: true
+
+# ============================================
+# VECTOR STORE (Qdrant)
+# ============================================
+vectorstore:
+  database: qdrant
+
+nodestore:
+  database: simple
+
+# Qdrant configuration for Docker deployment
+# Using URL instead of path for external Qdrant service
+qdrant:
+  url: ${PGPT_QDRANT_PATH:http://qdrant:6333}
+  # Note: Do not use 'path' parameter when connecting to external Qdrant
